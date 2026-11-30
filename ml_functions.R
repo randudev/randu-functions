@@ -248,8 +248,10 @@ register_lineitems_ml <- function(mlorder, ml_token){
     if(sku=="07503059542550"){
       sku <- "11363"
     }
+    
+    sku <- sub("-.*", "", sku)
   }
-  sku <- sub("-.*", "", sku)
+  
   # }else{
   #   sku <- "10700"
   # }
