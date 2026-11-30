@@ -1175,7 +1175,7 @@ pausar_todas_publicaciones <- function(producto){
  
 }
 
-pedir_piezas <- function(solicitud){
+pedir_piezas <- function(solicitud,supabase=F,sp_supabase=list()){
   producto <- airtable_getrecorddata_byid(solicitud$fields$producto[[1]],"productos",Sys.getenv("AIRTABLE_CES_BASE"))
   
   if(length(producto$fields$piezas_producto)!=0){
@@ -1204,6 +1204,7 @@ pedir_piezas <- function(solicitud){
         if(is.null(link_qr)){
           link_qr <- paste0("https://barcodeapi.org/api/qr/",pz$fields$id_solicitud,"%7C",pz$id)
         }
+        if(supabase){
           link_qr <- paste0(link_qr,"#",)
         }
         link_qr <- sub("#", "%23", link_qr, fixed = TRUE)
