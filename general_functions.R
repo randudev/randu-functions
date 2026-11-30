@@ -1204,6 +1204,8 @@ pedir_piezas <- function(solicitud){
         if(is.null(link_qr)){
           link_qr <- paste0("https://barcodeapi.org/api/qr/",pz$fields$id_solicitud,"%7C",pz$id)
         }
+          link_qr <- paste0(link_qr,"#",)
+        }
         link_qr <- sub("#", "%23", link_qr, fixed = TRUE)
         sp <- paste0(pz$fields$id_solicitud)
         link_barras <- paste0("https://barcodeapi.org/api/128/",pz_producto$fields$sku)
@@ -1731,3 +1733,8 @@ actualizar_prioridades <- function(){
   )
   
 }
+
+dividir_entero <- function(x) {
+  c(ceiling(x / 2), floor(x / 2))
+}
+

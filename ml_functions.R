@@ -416,6 +416,8 @@ ml_obtener_mensajes <- function(ml_order,ml_token){
 
 ml_separar_orden <- function(ml_order,ml_token){
   shipment_id <- ml_order$shipping$id
+  cantidad1 <- dividir_entero(ml_order$order_items[[1]]$quantity)[[1]]
+  cantidad2 <- dividir_entero(ml_order$order_items[[1]]$quantity)[[2]]
   json <- paste0('{
     "reason": "OTHER_MOTIVE",
     "packs": [
@@ -423,7 +425,7 @@ ml_separar_orden <- function(ml_order,ml_token){
             "orders": [
                 {
                     "id": "',ml_order$id,'",
-                    "quantity": ', 1 ,'
+                    "quantity": ', cantidad1 ,'
                 }
             ]
         },
@@ -431,7 +433,7 @@ ml_separar_orden <- function(ml_order,ml_token){
             "orders": [
                 {
                     "id": "',ml_order$id,'",
-                    "quantity": ',ml_order$order_items[[1]]$quantity - 1 ,'
+                    "quantity": ',cantidad2 ,'
                 }
             ]
         }
@@ -1522,6 +1524,9 @@ ml_full_saldo_inicial <- function(){
     item <- ml_obtener_item(x,ml_token)
   },simplify = F)
   for(i in 1:length(publicaciones_full)){
+    if(i<=5){
+      next
+    }
     if(length(publicaciones_full[[i]]$fields$product_id)!=0){
       item <- buscar_primera_por_valor(items,publicaciones_full[[i]]$fields$product_id)
       if(is.null(item)){
@@ -1810,6 +1815,254 @@ ml_registrar_facturas <- function(noti_invoices){
   
 }
 
+ml_actualizar_datos_fiscales <- function(
+    access_token,
+    sku,
+    sat = NULL,
+    upc = NULL,
+    iva = NULL,
+    ieps = NULL,
+    description = NULL,
+    measureUnit = NULL,
+    measureUnitDescription = NULL
+){
+  
+  query <- '
+  mutation(
+    $where: UpdateFiscalInformationMLMWhere!,
+    $input: UpdateFiscalInformationMLMInput!
+  ){
+    updateFiscalInformationMLM(
+      where: $where,
+      input: $input
+    ){
+      sku
+      sat
+      upc
+      iva
+      ieps
+      description
+      measureUnit
+      measureUnitDescription
+    }
+  }'
+  
+  input <- list()
+  
+  if(!is.null(sat))
+    input$sat <- sat
+  
+  if(!is.null(upc))
+    input$upc <- upc
+  
+  if(!is.null(iva))
+    input$iva <- iva
+  
+  if(!is.null(ieps))
+    input$ieps <- ieps
+  
+  if(!is.null(description))
+    input$description <- description
+  
+  if(!is.null(measureUnit))
+    input$measureUnit <- measureUnit
+  
+  if(!is.null(measureUnitDescription))
+    input$measureUnitDescription <- measureUnitDescription
+  
+  if(length(input) == 0)
+    stop("Debe indicar al menos un campo para actualizar.")
+  
+  body <- list(
+    query = query,
+    variables = list(
+      where = list(
+        sku = sku
+      ),
+      input = input
+    )
+  )
+  
+  resp <-
+    request("https://api.mercadolibre.com/fiscal_information/graphql") |>
+    req_headers(
+      Authorization = paste("Bearer", access_token),
+      `Content-Type` = "application/json"
+    ) |>
+    req_body_json(body, auto_unbox = TRUE) |>
+    req_perform()
+  
+  resp_body_json(resp)
+}
+
+ml_crear_datos_fiscales <- function(
+    access_token,
+    sku,
+    sat,
+    iva,
+    ieps = 0,
+    description,
+    measureUnit = "H87",
+    measureUnitDescription = "UN",
+    upc = NULL
+){
+  
+  query <- '
+  mutation(
+    $input: CreateFiscalInformationMLMInput!
+  ){
+    createFiscalInformationMLM(
+      input: $input
+    ){
+      sku
+      sat
+      upc
+      iva
+      ieps
+      description
+      measureUnit
+      measureUnitDescription
+    }
+  }'
+  
+  input <- list(
+    sku = as.character(sku),
+    sat = as.character(sat),
+    iva = as.character(iva),
+    ieps = as.numeric(ieps),
+    description = as.character(description),
+    measureUnit = as.character(measureUnit),
+    measureUnitDescription = as.character(measureUnitDescription)
+  )
+  
+  if(!is.null(upc))
+    input$upc <- as.character(upc)
+  
+  body <- list(
+    query = query,
+    variables = list(
+      input = input
+    )
+  )
+  
+  resp <-
+    request("https://api.mercadolibre.com/fiscal_information/graphql") |>
+    req_headers(
+      Authorization = paste("Bearer", access_token),
+      `Content-Type` = "application/json"
+    ) |>
+    req_body_json(body, auto_unbox = TRUE) |>
+    req_perform()
+  
+  resp_body_json(resp)
+}
+
+dar_baja_agencia <- function(){
+  ordenes_agencia <- airtable_getrecordslist("ordenes_venta",Sys.getenv("AIRTABLE_CES_BASE"),
+                                            "AND(canal_venta='mercadolibrernd',cancelada='',pendiente_envio>0,prioridad!='')")
+  ml_token <- get_active_token()
+  for(orden in ordenes_agencia){
+    ml_order <-  get_mlorder_byid(orden$fields$id_origen,ml_token)
+    ml_shipping <- get_dir_mlorder(ml_order,ml_token)
+    if(ml_shipping$status == "cancelled"){
+      next
+    }
+    if(ml_shipping$status != "shipped" && ml_shipping$status != "delivered"){
+      print(paste0("HOLA: ",orden$fields$id_origen," - ", ml_shipping$status, " - ", ml_shipping[["substatus"]]))
+      if(ml_shipping[["substatus"]] !="in_hub"){
+        next
+      }
+      
+    }
+    # transaccion <- airtable_getrecorddata_byid(orden$fields$transacciones_almacen[[1]],"transacciones_almacen",
+    #                                            Sys.getenv("AIRTABLE_CES_BASE"))
+    transacciones <- airtable_getrecordslist("transacciones_almacen",Sys.getenv("AIRTABLE_CES_BASE"),
+                                             paste0("AND(FIND('",orden$fields$id_ordenes_venta,"',orden_venta),tipo='reserva')"))
+    if(length(transacciones)!=0){
+      for(transaccion in transacciones){
+        airtable_updatesinglerecord(list("tipo"="baja"),"transacciones_almacen",Sys.getenv("AIRTABLE_CES_BASE"),transaccion$id)
+        airtable_updatesinglerecord(list("pendiente_envio"=0),"ventas_producto",Sys.getenv("AIRTABLE_CES_BASE"),transaccion$fields$ventas_producto[[1]])
+      }
+    }else{
+      for(id_vp in orden$fields$ventas_producto){
+        vp <- airtable_getrecorddata_byid(id_vp,"ventas_producto",Sys.getenv("AIRTABLE_CES_BASE"))
+        airtable_updatesinglerecord(list("pendiente_envio"=0),"ventas_producto",Sys.getenv("AIRTABLE_CES_BASE"),id_vp)
+        print(orden$fields$id_origen)
+      }
+    }
+    
+  }
+}
+
+ml_status_mensaje <- function(){
+  ml_token <- get_active_token()
+  lista_pausados <- list()
+  lista_activos <- list()
+  bandera <- 0
+  publicaciones <- airtable_getrecordslist("publicaciones",Sys.getenv("AIRTABLE_CES_BASE"),"AND(canal='mercadolibre randu',tipo_envio!='Fulfillment by marketplace',titulo!='')")
+  for(i in seq_along(publicaciones)){
+    print(i)
+    publi_ml <- publicaciones[[i]]
+    if(str_detect(tolower(publi_ml$fields$titulo),"personalizado")){
+      next
+    }
+    if(is.null(publi_ml$fields$producto)){
+      next
+    }
+    producto <- airtable_getrecorddata_byid(publi_ml$fields$producto[[1]],"publicaciones",Sys.getenv("AIRTABLE_CES_BASE"))
+    item_ml <- ml_obtener_item(publi_ml$fields$id_canal,ml_token)
+    tenemos <- T
+    if(length(producto$fields$paquetes)!=0){
+      paquetes <- sapply(producto$fields$paquetes,function(x){
+        paquete <- airtable_getrecorddata_byid(x,"paquetes_producto",Sys.getenv("AIRTABLE_CES_BASE"))
+        producto_paquete <- airtable_getrecorddata_byid(paquete$fields$paquete[[1]],"productos",Sys.getenv("AIRTABLE_CES_BASE"))
+        return(producto_paquete)
+      },simplify = F)
+      for(j in seq_along(paquetes)){
+        if(length(paquetes[[j]])!=0){
+          if(length(paquetes[[j]]$fields$item_produccion)==0){
+            
+            tenemos <- paquetes[[j]]$fields$cantidad_disponible_navex93>0
+            bandera <- 2
+            break
+          }
+        }else{
+          bandera <- 1
+        }
+        
+      }
+      if(bandera==1){
+        tenemos <- F
+      }
+    }
+    else{
+      if(length(producto$fields$item_produccion)==0){
+        tenemos <- producto$fields$cantidad_disponible_navex93>0
+      }else{
+        tenemos <- T
+      }
+    }
+    if(is.null(item_ml$status)){
+      print(paste0(item_ml$id," ",item_ml$title))
+      next
+    }
+    if(item_ml$status=="paused"&&tenemos){
+      revisar_pausados <- paste0(item_ml$id," ",item_ml$title)
+      lista_pausados[[length(lista_pausados)+1]] <- revisar_pausados
+    }
+    
+    if(item_ml$status=="active"&&!tenemos){
+      revisar_activos <- paste0(item_ml$id," ",item_ml$title)
+      lista_activos[[length(lista_activos)+1]] <- revisar_activos
+    }
+  }
+  return(list("Activos"=lista_activos,"Pausados"=lista_pausados))
+}
+
+ml_payment <- function(noti){
+  
+}
+
 ml_notificar_despacho_v2 <- function(shipment_id,
                                        tracking_number,
                                        service_id = 231876, 
@@ -2044,6 +2297,222 @@ ml_promo_esta_activa_hoy <- function(promo) {
   return(esta_en_rango)
 }
 
+#' Obtiene TODAS las promociones asociadas a un vendedor (con paginación)
+ml_obtener_todas_promociones_usuario <- function(user_id, ml_token) {
+  base_url <- paste0("https://api.mercadolibre.com/seller-promotions/users/", user_id)
+  
+  offset <- 0
+  limit <- 50
+  todas_las_promociones <- list()
+  
+  repeat {
+    
+    resp <- request(base_url) %>% 
+      req_method("GET") %>% 
+      req_url_query(
+        app_version = "v2",
+        offset = offset,
+        limit = limit
+      ) %>% 
+      req_auth_bearer_token(ml_token) %>% 
+      req_headers(accept = "application/json") %>% 
+      req_error(is_error = function(resp) FALSE) %>% 
+      req_perform()
+    
+    if (resp_status(resp) %in% 200:299) {
+      datos <- resp_body_json(resp)
+      
+      if (!is.null(datos$results) && length(datos$results) > 0) {
+        todas_las_promociones <- c(todas_las_promociones, datos$results)
+      }
+      
+      total <- datos$paging$total
+      
+      # Salir del bucle si ya no hay más resultados o si no existe paginación
+      if (is.null(total) || length(datos$results) == 0 || (offset + limit) >= total) {
+        break
+      }
+      
+      offset <- offset + limit
+    } else {
+      message("Error obteniendo promociones: ", resp_status(resp))
+      break
+    }
+  }
+  
+  return(todas_las_promociones)
+}
+
+#' Obtiene TODOS los ítems asociados a una promoción (con paginación)
+ml_obtener_todos_items_promocion <- function(promotion_id, promotion_type, ml_token, status = NULL) {
+  base_url <- paste0("https://api.mercadolibre.com/seller-promotions/promotions/", promotion_id, "/items")
+  
+  offset <- 0
+  limit <- 50
+  todos_los_items <- list()
+  
+  repeat {
+    req <- request(base_url) %>% 
+      req_method("GET") %>% 
+      req_url_query(
+        promotion_type = promotion_type,
+        app_version = "v2",
+        offset = offset,
+        limit = limit
+      ) %>% 
+      req_auth_bearer_token(ml_token) %>% 
+      req_headers(accept = "application/json") %>% 
+      req_error(is_error = function(resp) FALSE)
+    
+    if (!is.null(status)) {
+      req <- req %>% req_url_query(status = status)
+    }
+    
+    resp <- req %>% req_perform()
+    
+    if (resp_status(resp) %in% 200:299) {
+      datos <- resp_body_json(resp)
+      
+      if (!is.null(datos$results) && length(datos$results) > 0) {
+        todos_los_items <- c(todos_los_items, datos$results)
+      }
+      
+      total <- datos$paging$total
+      
+      # Límite de seguridad en Mercado Libre para offset + limit
+      if (is.null(total) || length(datos$results) == 0 || (offset + limit) >= total || (offset + limit) >= 10000) {
+        break
+      }
+      
+      offset <- offset + limit
+    } else {
+      message("Error obteniendo ítems de promoción: ", resp_status(resp))
+      break
+    }
+  }
+  
+  return(todos_los_items)
+}
+
+#' Revisa TODOS los candidatos y notifica a Slack
+ml_revisar_y_notificar_candidatos <- function(promotion_id, promotion_type, ml_token) {
+  
+  # Extrae la lista completa iterando la paginación
+  candidatos <- ml_obtener_todos_items_promocion(promotion_id, promotion_type, ml_token, status = "candidate")
+  
+  # Como la función ahora devuelve solo la lista de resultados combinados, medimos su longitud
+  total_candidatos <- length(candidatos)
+  
+  mensaje <- paste0(
+    "✅ *Búsqueda de candidatos finalizada*\n",
+    "Promoción ID: ", promotion_id, " (", promotion_type, ")\n",
+    "Total de candidatos disponibles: ", total_candidatos
+  )
+  
+  enviar_mensaje_slack(Sys.getenv("SLACK_STOCK_URL"), mensaje)
+  
+  return(candidatos)
+}
+
+ml_actualizar_base_price <- function(item_id, nuevo_precio_lista, ml_token, variation_id = NULL) {
+  
+  nuevo_precio_lista <- as.numeric(nuevo_precio_lista)
+  
+  # 1. Construir el payload JSON
+  if (!is.null(variation_id)) {
+    body_data <- list(
+      variations = list(
+        list(
+          id = as.numeric(variation_id),
+          price = nuevo_precio_lista 
+          # original_price = nuevo_precio_lista # Usa este si te refieres al precio tachado
+        )
+      )
+    )
+  } else {
+    body_data <- list(
+      original_price = nuevo_precio_lista
+       #price = 1690 # Usa este si te refieres al precio tachado
+    )
+  }
+  
+  # 2. Hacer la petición PUT a Mercado Libre
+  url <- paste0("https://api.mercadolibre.com/items/", item_id)
+  
+  resp <- request(url) %>% 
+    req_method("PUT") %>% 
+    req_auth_bearer_token(ml_token) %>% 
+    req_headers(
+      "accept" = "application/json",
+      "content-type" = "application/json"
+    ) %>% 
+    req_body_json(body_data) %>% 
+    req_error(is_error = function(resp) FALSE) %>% 
+    req_perform()
+  
+  # 3. Retornar respuesta estructurada
+  if (resp_status(resp) %in% 200:299) {
+    return(list(
+      actualizado = TRUE,
+      error = FALSE,
+      mensaje = paste0("Precio de lista actualizado exitosamente a $", nuevo_precio_lista),
+      respuesta_api = resp_body_json(resp)
+    ))
+  } else {
+    return(list(
+      actualizado = FALSE,
+      error = TRUE,
+      mensaje = "Error al intentar actualizar el precio de lista",
+      respuesta_api = resp_body_json(resp)
+    ))
+  }
+}
+
+ml_actualizar_solo_regular_amount <- function(item_id, precio_venta_actual, nuevo_regular_amount, ml_token) {
+  
+  url <- paste0("https://api.mercadolibre.com/items/", item_id, "/prices/standard")
+  
+  body_data <- list(
+    prices = list(
+      list(
+        conditions = list(
+          context_restrictions = list("channel_marketplace")
+        ),
+        amount = as.numeric(precio_venta_actual),
+        regular_amount = as.numeric(nuevo_regular_amount),
+        currency_id = "MXN"
+      )
+    )
+  )
+  
+  resp <- request(url) %>% 
+    req_method("PUT") %>% 
+    req_auth_bearer_token(ml_token) %>% 
+    req_headers(
+      "accept" = "application/json",
+      "content-type" = "application/json"
+    ) %>% 
+    req_body_json(body_data, auto_unbox = TRUE) %>% 
+    req_error(is_error = function(resp) FALSE) %>% 
+    req_perform()
+  
+  if (resp_status(resp) %in% 200:299) {
+    return(list(
+      actualizado = TRUE,
+      error = FALSE,
+      mensaje = paste0("Precio tachado actualizado exitosamente a $", nuevo_regular_amount),
+      respuesta_api = resp_body_json(resp)
+    ))
+  } else {
+    return(list(
+      actualizado = FALSE,
+      error = TRUE,
+      mensaje = paste0("Error ", resp_status(resp), " al actualizar regular_amount"),
+      respuesta_api = resp_body_json(resp)
+    ))
+  }
+}
+
 ml_obtener_sla_envio <- function(shipment_id, ml_token) {
   url <- paste0("https://api.mercadolibre.com/shipments/", shipment_id, "/sla")
 
@@ -2052,4 +2521,302 @@ ml_obtener_sla_envio <- function(shipment_id, ml_token) {
     req_error(is_error = function(resp) FALSE) %>% 
     req_perform() %>%
     resp_body_json()
+}
+
+# ---------------------------------------------------------------------------
+# Stock de Mercado Libre desde cantidad_disponible_navex93
+# Airtable: stock del producto y sus publicaciones (id_canal, product_id).
+# ML: status, fulfillment, catalogo, variantes y stock actual (en vivo).
+#
+# Variantes / catalogo:
+# - En publicaciones, product_id = user_product_id de la variante (solo se
+#   llena si el item tiene variantes). Con product_id se cambia SOLO esa
+#   variante; las demas se mandan solo con su id (ML no les mueve el stock).
+# - Si el item tiene variantes y el renglon no trae product_id, no se toca
+#   (no se sabe cual variante es y no se quiere mover todo el item).
+# - En ML el stock vive en el user_product: la publicacion de catalogo y la
+#   tradicional que comparten user_product (o item_relations) comparten stock.
+#   Se agrupan y cuentan como UNA sola al dividir; se actualiza una vez,
+#   de preferencia en la tradicional.
+# ---------------------------------------------------------------------------
+
+# Cambia el stock de un item o de una de sus variantes.
+# Regresa list(ok, status, mensaje, item) sin tronar; item es la respuesta de ML.
+ml_put_stock_publicacion <- function(item, ml_token, stock, variation_id = NULL) {
+  if (is.null(variation_id)) {
+    body <- list(available_quantity = stock)
+  } else {
+    # Hay que mandar todas las variantes; si se omite una, ML la borra.
+    # Las que no cambian van solo con id para no moverles el stock.
+    body <- list(variations = lapply(item$variations, function(v) {
+      if (v$id == variation_id) list(id = v$id, available_quantity = stock) else list(id = v$id)
+    }))
+  }
+  resp <- request(paste0("https://api.mercadolibre.com/items/", item$id)) %>%
+    req_method("PUT") %>%
+    req_auth_bearer_token(ml_token) %>%
+    req_headers(accept = "application/json") %>%
+    req_body_json(body) %>%
+    req_error(is_error = function(resp) FALSE) %>%
+    req_perform()
+  status <- resp_status(resp)
+  ok <- status %in% c(200:299)
+  list(ok = ok, status = status,
+       mensaje = if (ok) "" else resp_body_string(resp),
+       item = if (ok) resp_body_json(resp) else NULL)
+}
+
+# skus: vector o lista de SKUs (ej. c(10700, 10914)).
+# modo: "dividir" reparte el stock de navex entre las publicaciones que se
+#       pueden cambiar (10 con 2 -> 5 y 5; 11 con 2 -> 6 y 5); "una" pone todo
+#       en la que mas vende y 0 en las demas.
+# simular: TRUE solo muestra lo que haria, sin tocar ML.
+# Fulfillment no se toca ni cuenta para dividir; se avisa.
+ml_actualizar_stock_navex <- function(skus, modo = "dividir", simular = FALSE, ml_token = NULL) {
+  if (!modo %in% c("dividir", "una")) stop("modo debe ser 'dividir' o 'una'")
+  base <- Sys.getenv("AIRTABLE_CES_BASE")
+  skus <- unique(trimws(as.character(unlist(skus))))
+  if (is.null(ml_token)) ml_token <- get_active_token()
+  if (is.null(ml_token)) stop("No se pudo obtener el token de Mercado Libre")
+
+  # Publicaciones de ML en Airtable, una sola vez. Se vuelve a filtrar en R
+  # porque airtable_getrecordslist no repite la formula al paginar.
+  pubs_todas <- airtable_getrecordslist(
+    "publicaciones", base,
+    "AND({canal}='mercadolibre randu',NOT({status}='Cerrado'))"
+  )
+  pubs_todas <- Filter(function(x) {
+    !is.null(x$fields$canal) && x$fields$canal == "mercadolibre randu" &&
+      !is.null(x$fields$id_canal) && length(x$fields$producto) != 0
+  }, pubs_todas)
+
+  items_cache <- list()
+  obtener_item <- function(id) {
+    if (is.null(items_cache[[id]])) {
+      Sys.sleep(0.3)
+      items_cache[[id]] <<- request(paste0("https://api.mercadolibre.com/items/", id)) %>%
+        req_auth_bearer_token(ml_token) %>%
+        req_error(is_error = function(resp) FALSE) %>%
+        req_perform() %>%
+        resp_body_json()
+    }
+    items_cache[[id]]
+  }
+
+  filas <- list()
+  avisos <- character()
+  fila <- function(sku, navex, u = NULL, nuevo = NA, resultado, id_canal = NA_character_) {
+    list(
+      sku = sku,
+      stock_navex = navex,
+      id_canal = if (!is.null(u)) u$item$id else id_canal,
+      product_id = if (!is.null(u$product_id)) u$product_id else NA_character_,
+      variation_id = if (!is.null(u$variation_id)) as.character(u$variation_id) else NA_character_,
+      titulo = if (!is.null(u$item$title)) u$item$title else NA_character_,
+      catalogo = if (!is.null(u)) u$catalogo else NA,
+      status_ml = if (!is.null(u$item$status)) u$item$status else NA_character_,
+      logistic_type = if (!is.null(u$item$shipping$logistic_type)) u$item$shipping$logistic_type else NA_character_,
+      grupo_stock = if (!is.null(u)) u$grupo else NA_character_,
+      stock_antes = if (!is.null(u$antes)) u$antes else NA,
+      stock_nuevo = nuevo,
+      resultado = resultado
+    )
+  }
+
+  for (sku in skus) {
+    producto <- airtable_getrecordslist("productos", base, paste0("sku='", sku, "'"),
+                                        c("sku", "cantidad_disponible_navex93"))
+    if (length(producto) == 0) {
+      filas[[length(filas) + 1]] <- fila(sku, NA, resultado = "Producto no encontrado en Airtable")
+      next
+    }
+    producto <- producto[[1]]
+    navex <- producto$fields$cantidad_disponible_navex93
+    navex <- if (is.null(navex)) 0 else max(0, floor(as.numeric(navex)))
+
+    pubs <- Filter(function(x) producto$id %in% unlist(x$fields$producto), pubs_todas)
+    if (length(pubs) == 0) {
+      filas[[length(filas) + 1]] <- fila(sku, navex, resultado = "Sin publicaciones de ML en Airtable")
+      next
+    }
+
+    # --- armar cada publicacion con lo que dice ML ---
+    unidades <- list()
+    for (pub in pubs) {
+      item <- obtener_item(pub$fields$id_canal)
+      if (is.null(item$id)) {
+        filas[[length(filas) + 1]] <- fila(sku, navex, resultado = "No se pudo leer el item en ML",
+                                           id_canal = pub$fields$id_canal)
+        next
+      }
+      product_id <- pub$fields$product_id
+      variation_id <- NULL
+      antes <- item$available_quantity
+      up <- item$user_product_id
+
+      if (length(item$variations) != 0) {
+        if (!is.null(product_id)) {
+          for (v in item$variations) {
+            if (!is.null(v$user_product_id) && v$user_product_id == product_id) {
+              variation_id <- v$id
+              antes <- v$available_quantity
+              up <- v$user_product_id
+            }
+          }
+        } else if (length(item$variations) == 1) {
+          variation_id <- item$variations[[1]]$id
+          antes <- item$variations[[1]]$available_quantity
+          up <- item$variations[[1]]$user_product_id
+        }
+      }
+      catalogo <- !is.null(item$catalog_listing) && item$catalog_listing == TRUE
+
+      # grupo de stock: user_product; si no hay, la relacion catalogo <-> tradicional
+      if (!is.null(up)) {
+        grupo <- paste0("up_", up)
+      } else if (length(item$item_relations) != 0) {
+        rel <- item$item_relations[[1]]
+        grupo <- paste0("it_", rel$id, "_", if (is.null(rel$variation_id)) "" else rel$variation_id)
+      } else {
+        grupo <- paste0("it_", item$id, "_", if (is.null(variation_id)) "" else variation_id)
+      }
+
+      u <- list(pub = pub, item = item, product_id = product_id, variation_id = variation_id,
+                antes = antes, catalogo = catalogo, grupo = grupo,
+                full = !is.null(item$shipping$logistic_type) && item$shipping$logistic_type == "fulfillment",
+                activa = item$status == "active",
+                vendidas = if (is.null(item$sold_quantity)) 0 else item$sold_quantity)
+
+      if (length(item$variations) != 0 && is.null(variation_id)) {
+        filas[[length(filas) + 1]] <- fila(sku, navex, u, NA,
+          if (is.null(product_id)) "Tiene variantes y el renglon no trae product_id: no se toca"
+          else paste0("No existe la variante ", product_id, " en ML: no se toca"))
+        next
+      }
+      if (item$status %in% c("closed", "under_review", "inactive")) {
+        filas[[length(filas) + 1]] <- fila(sku, navex, u, NA, paste0("Status ", item$status, ": no se toca"))
+        next
+      }
+      unidades[[length(unidades) + 1]] <- u
+    }
+    if (length(unidades) == 0) next
+
+    # --- agrupar las que comparten stock ---
+    grupos <- split(unidades, sapply(unidades, function(u) u$grupo))
+    slots <- list()
+    for (g in grupos) {
+      if (any(sapply(g, function(u) u$full))) {
+        for (u in g) {
+          filas[[length(filas) + 1]] <- fila(sku, navex, u, NA, "Fulfillment (o comparte stock con una Full): no se toca")
+          avisos <- c(avisos, paste0("SKU ", sku, ": ", u$item$id,
+                                     if (!is.null(u$variation_id)) paste0(" var ", u$variation_id) else "",
+                                     " (", u$item$title, ") es FULFILLMENT o comparte stock con una. ",
+                                     "Stock en ML: ", u$antes, ", navex: ", navex, ". No se toco ni cuenta para dividir."))
+        }
+        next
+      }
+      # se actualiza en la tradicional si hay; las demas del grupo se sincronizan solas
+      orden_g <- order(sapply(g, function(u) u$catalogo))
+      g <- g[orden_g]
+      slots[[length(slots) + 1]] <- list(destino = g[[1]], resto = g[-1],
+                                         activa = any(sapply(g, function(u) u$activa)),
+                                         vendidas = sum(sapply(g, function(u) u$vendidas)))
+    }
+    if (length(slots) == 0) {
+      avisos <- c(avisos, paste0("SKU ", sku, ": ninguna publicacion se puede cambiar (todas Full o bloqueadas)."))
+      next
+    }
+
+    # --- repartir ---
+    orden <- order(-sapply(slots, function(s) s$activa), -sapply(slots, function(s) s$vendidas))
+    slots <- slots[orden]
+    n <- length(slots)
+    if (modo == "una") {
+      cantidades <- c(navex, rep(0, n - 1))
+    } else {
+      cantidades <- navex %/% n + as.numeric(seq_len(n) <= navex %% n)
+    }
+    if (n >= 2) {
+      avisos <- c(avisos, paste0("SKU ", sku, ": ", n, " publicaciones con stock propio, navex ", navex, " -> ",
+                                 paste(cantidades, collapse = " / "), " (modo ", modo, ")"))
+    }
+
+    for (k in seq_len(n)) {
+      s <- slots[[k]]
+      u <- s$destino
+      nuevo <- cantidades[k]
+      if (!is.null(u$antes) && u$antes == nuevo) {
+        resultado <- "Sin cambio"
+      } else if (simular) {
+        resultado <- "Simulado"
+      } else {
+        Sys.sleep(0.5)
+        r <- ml_put_stock_publicacion(u$item, ml_token, nuevo, u$variation_id)
+        if (r$ok) {
+          resultado <- "Actualizado"
+          # revisar que las otras variantes del item no se movieron
+          if (!is.null(u$variation_id)) {
+            for (v_antes in u$item$variations) {
+              if (v_antes$id == u$variation_id) next
+              for (v_despues in r$item$variations) {
+                if (v_despues$id == v_antes$id && v_despues$available_quantity != v_antes$available_quantity) {
+                  avisos <- c(avisos, paste0("REVISAR: en ", u$item$id, " la variante ", v_antes$id,
+                                             " paso de ", v_antes$available_quantity, " a ",
+                                             v_despues$available_quantity, " sin que se le pidiera."))
+                }
+              }
+            }
+          }
+        } else if (str_detect(r$mensaje, "fulfillment")) {
+          resultado <- "ML lo bloquea por fulfillment"
+          avisos <- c(avisos, paste0("SKU ", sku, ": ", u$item$id, " lo bloquea ML por fulfillment; ",
+                                     "las ", nuevo, " piezas que le tocaban quedaron sin asignar."))
+        } else {
+          resultado <- paste0("Error ML ", r$status, ": ", r$mensaje)
+        }
+        # el item cambio; si otro renglon usa el mismo item hay que releerlo
+        items_cache[[u$item$id]] <- NULL
+      }
+      filas[[length(filas) + 1]] <- fila(sku, navex, u, nuevo, resultado)
+      for (otra in s$resto) {
+        filas[[length(filas) + 1]] <- fila(sku, navex, otra, nuevo,
+                                           paste0("Comparte stock con ", u$item$id, ": se sincroniza solo"))
+      }
+    }
+  }
+
+  if (length(avisos) != 0) {
+    cat("\nAVISOS:\n", paste0("- ", avisos, collapse = "\n"), "\n", sep = "")
+  }
+  dplyr::bind_rows(filas)
+}
+
+# Pone stock 0 en ML solo a los SKUs que no tienen stock en navex
+# (cantidad_disponible_navex93 <= 0). Los que si tienen no se tocan.
+# Usa ml_actualizar_stock_navex, asi que respeta variantes, catalogo y Full.
+ml_pausar_sin_stock_navex <- function(skus, simular = FALSE, ml_token = NULL) {
+  base <- Sys.getenv("AIRTABLE_CES_BASE")
+  skus <- unique(trimws(as.character(unlist(skus))))
+  sin_stock <- c()
+  con_stock <- c()
+  for (sku in skus) {
+    producto <- airtable_getrecordslist("productos", base, paste0("{sku}&''='", sku, "'"),
+                                        c("sku", "cantidad_disponible_navex93"))
+    if (length(producto) == 0) {
+      cat("SKU ", sku, ": no se encontro en Airtable\n", sep = "")
+      next
+    }
+    navex <- producto[[1]]$fields$cantidad_disponible_navex93
+    navex <- if (is.null(navex)) 0 else as.numeric(navex)
+    if (navex <= 0) sin_stock <- c(sin_stock, sku) else con_stock <- c(con_stock, sku)
+  }
+  if (length(con_stock) != 0) {
+    cat("Con stock, no se tocan: ", paste(con_stock, collapse = ", "), "\n", sep = "")
+  }
+  if (length(sin_stock) == 0) {
+    cat("Ningun SKU sin stock.\n")
+    return(invisible(NULL))
+  }
+  cat("Sin stock, se ponen en 0: ", paste(sin_stock, collapse = ", "), "\n", sep = "")
+  ml_actualizar_stock_navex(sin_stock, modo = "dividir", simular = simular, ml_token = ml_token)
 }
