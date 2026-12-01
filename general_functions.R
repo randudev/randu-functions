@@ -161,7 +161,7 @@ registrar_producto <- function(producto,venta_producto){
                   dia_sp <- calcular_fecha_envio(ml_shipping)
                   fields$comentarios <- paste0("AGENCIA: ",format(dia_sp, "%Y-%m-%d")," ",fields$comentarios)
                 }else{
-                  fields <- append(fields,list('prioridad'=prioridad_agencia(fecha-6*3600)))
+                  fields <- append(fields,list('prioridad'=prioridad_agencia(fecha+6*3600)))
                   fields$comentarios <- paste0("AGENCIA: ",fecha," ",fields$comentarios)
                 }
                 
@@ -336,7 +336,7 @@ registrar_producto <- function(producto,venta_producto){
                         dia_sp <- calcular_fecha_envio(ml_shipping)
                         fields[[length(fields)]]$comentarios <- paste0("AGENCIA: ",format(dia_sp, "%Y-%m-%d")," ",fields[[length(fields)]]$comentarios)
                       }else{
-                        fields[[length(fields)]] <- append(fields[[length(fields)]],list('prioridad'=prioridad_agencia(fecha-6*3600)))
+                        fields[[length(fields)]] <- append(fields[[length(fields)]],list('prioridad'=prioridad_agencia(fecha+6*3600)))
                         fields[[length(fields)]]$comentarios <- paste0("AGENCIA: ",format(as.POSIXct(fecha, tz = "UTC"), "%Y-%m-%d")," ",fields[[length(fields)]]$comentarios)
                       }
                       #fields[[length(fields)]] <- append(fields[[length(fields)]],list('prioridad'="8 - Antes de las 12"))
@@ -523,7 +523,7 @@ registrar_producto <- function(producto,venta_producto){
                   dia_sp <- calcular_fecha_envio(ml_shipping)
                   fields$comentarios <- paste0("AGENCIA: ",format(dia_sp, "%Y-%m-%d")," ",fields$comentarios)
                 }else{
-                  fields <- append(fields,list('prioridad'=prioridad_agencia(fecha-6*3600)))
+                  fields <- append(fields,list('prioridad'=prioridad_agencia(fecha+6*3600)))
                   fields$comentarios <- paste0("AGENCIA: ",fecha," ",fields$comentarios)
                 }
                 #fields <- append(fields,list('prioridad'="8 - Antes de las 12"))
@@ -1307,7 +1307,7 @@ prioridad_agencia <- function(fecha){
     fecha_posix <- as.POSIXct(fecha, tz = "UTC")
   }
   
-  ahora <- as.POSIXct(Sys.time(), tz = "UTC")-6*3600
+  ahora <- as.POSIXct(Sys.time(), tz = "UTC")
   
   # Si la hora límite ya pasó o es inmediata
   if (is.na(fecha_posix) || fecha_posix <= ahora) {
@@ -1714,7 +1714,7 @@ actualizar_prioridades <- function(){
           next
         }
         fecha <- as.POSIXct(envio[["expected_date"]][1], format = "%Y-%m-%dT%H:%M:%S")
-        prioridad <- prioridad_agencia(fecha-6*3600)
+        prioridad <- prioridad_agencia(fecha+6*3600)
         if(solicitud$fields$prioridad != prioridad){
           airtable_updatesinglerecord(list("prioridad"=prioridad),"solicitudes_produccion",
                                       Sys.getenv("AIRTABLE_CES_BASE"),solicitud$id)
