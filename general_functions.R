@@ -1264,6 +1264,7 @@ pedir_empaque <- function(solicitud){
   )
   if(length(solicitud$fields$producto_personalizado)!=0){
     fields$producto_personalizado <- solicitud$fields$producto_personalizado
+    fields$producto_sin_registro <- solicitud$fields$producto_sin_registro
   }else{
     fields$producto <- solicitud$fields$producto
   }
