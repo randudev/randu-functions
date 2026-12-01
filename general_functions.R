@@ -1739,3 +1739,55 @@ dividir_entero <- function(x) {
   c(ceiling(x / 2), floor(x / 2))
 }
 
+revisar_guia <- function(){
+  tryCatch(
+    expr={
+      ml_token <- get_active_token()
+      no_pegar <- list()
+      while(T){
+        respuesta <- readline("Escanea la guia o escribe terminar:")
+        if(tolower(respuesta) == 'terminar'){
+          break # <-- Sale del ciclo while
+        }
+        
+        if(respuesta == "") {next} # Ignora si das Enter por accidente
+        if(tolower(respuesta)!='terminar'){
+          guia <- airtable_getrecordslist("guias",Sys.getenv("AIRTABLE_CES_BASE"),paste0("AND(numero_rastreo='",respuesta,"')"))
+          if(length(guia)!=0 && guia[[1]]$fields$plataforma == 'MARKETPLACE'){
+            ml_shipping <- get_ml_shipments(respuesta,ml_token)
+            if(ml_shipping$status == 'cancelled'){
+              print(paste0("Guia ", respuesta," ha sido cancelada y se imprimio ",length(guia), " veces"))
+              no_pegar[[respuesta]] <- data.frame(
+                guia = respuesta,
+                motivo = "Cancelada en ML",
+                impresiones = length(guia),
+                stringsAsFactors = FALSE
+              )
+            }else{
+              print(paste0("Guia ", respuesta," valida"))
+            }
+            
+          }else if(length(guia) == 0) {
+            message(paste0("Guia ", respuesta, " no encontrada en Airtable"))
+            no_pegar[[respuesta]] <- data.frame(
+              guia = respuesta,
+              motivo = "No existe en Airtable",
+              impresiones = 0,
+              stringsAsFactors = FALSE
+            )
+          }
+        }
+        
+      }
+      resumen <- dplyr::bind_rows(no_pegar)
+      
+      if(nrow(resumen) == 0){
+        message("Todas las guias escaneadas son validas.")
+        return(NULL)
+      }
+      print(resumen)
+      return(resumen)
+    },error=function(e){
+      print(e)
+    })
+}
