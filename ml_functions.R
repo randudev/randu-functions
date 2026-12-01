@@ -1886,12 +1886,12 @@ ml_actualizar_datos_fiscales <- function(
   )
   
   resp <-
-    request("https://api.mercadolibre.com/fiscal_information/graphql") |>
+    request("https://api.mercadolibre.com/fiscal_information/graphql") %>%
     req_headers(
       Authorization = paste("Bearer", access_token),
       `Content-Type` = "application/json"
-    ) |>
-    req_body_json(body, auto_unbox = TRUE) |>
+    ) %>%
+    req_body_json(body, auto_unbox = TRUE) %>%
     req_perform()
   
   resp_body_json(resp)
@@ -1948,12 +1948,12 @@ ml_crear_datos_fiscales <- function(
   )
   
   resp <-
-    request("https://api.mercadolibre.com/fiscal_information/graphql") |>
+    request("https://api.mercadolibre.com/fiscal_information/graphql") %>%
     req_headers(
       Authorization = paste("Bearer", access_token),
       `Content-Type` = "application/json"
-    ) |>
-    req_body_json(body, auto_unbox = TRUE) |>
+    ) %>%
+    req_body_json(body, auto_unbox = TRUE) %>%
     req_perform()
   
   resp_body_json(resp)
