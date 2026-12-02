@@ -1705,7 +1705,9 @@ actualizar_prioridades <- function(){
       solicitudes <- airtable_getrecordslist("solicitudes_produccion",Sys.getenv("AIRTABLE_CES_BASE"),"AND(tipo='producto',origen!='pieza',empacado='',FIND('AGENCIA',comentarios))")
       ml_token <- get_active_token()
       for(solicitud in solicitudes){
-        
+        if(is.null(solicitud[["fields"]][["helper_ov"]])){
+          next
+        }
         id_origen <- strsplit(solicitud[["fields"]][["helper_ov"]], " ")[[1]][3]
         ml_order <- get_mlorder_byid(id_origen,ml_token)
         envio <- ml_obtener_sla_envio(ml_order$shipping$id,ml_token)
