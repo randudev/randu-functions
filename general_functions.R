@@ -1710,6 +1710,9 @@ actualizar_prioridades <- function(){
         }
         id_origen <- strsplit(solicitud[["fields"]][["helper_ov"]], " ")[[1]][3]
         ml_order <- get_mlorder_byid(id_origen,ml_token)
+        if(ml_order$status=='cancelled'){
+          next
+        }
         envio <- ml_obtener_sla_envio(ml_order$shipping$id,ml_token)
         if(!last_response()$status_code %in% c(199:299)){
           msg_Error <- paste0("Ocurrio un error:", last_response() %>% resp_body_string(),"\nRequest: ", toJSON(last_request()$body))
