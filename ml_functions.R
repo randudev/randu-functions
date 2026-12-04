@@ -449,6 +449,7 @@ ml_separar_orden <- function(ml_order,ml_token){
     req_headers("Authorization" = paste0("Bearer ", ml_token),
                 "x-format-new" = "true") %>% 
     req_body_json(fromJSON(json)) %>% 
+    req_error(is_error = function(resp) FALSE) %>%
     req_perform() %>% 
     resp_body_json()
 } 
