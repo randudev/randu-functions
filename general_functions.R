@@ -1702,7 +1702,7 @@ actualizar_status_ordenes <- function(){
 actualizar_prioridades <- function(){
   tryCatch(
     expr = {
-      solicitudes <- airtable_getrecordslist("solicitudes_produccion",Sys.getenv("AIRTABLE_CES_BASE"),"AND(tipo='producto',origen!='pieza',empacado='',FIND('AGENCIA',comentarios))")
+      solicitudes <- airtable_getrecordslist("solicitudes_produccion",Sys.getenv("AIRTABLE_CES_BASE"),"AND(cancelada='',tipo='producto',origen!='pieza',empacado='',FIND('AGENCIA',comentarios))")
       ml_token <- get_active_token()
       for(solicitud in solicitudes){
         if(is.null(solicitud[["fields"]][["helper_ov"]])){
