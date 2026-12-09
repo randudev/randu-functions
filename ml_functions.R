@@ -1983,7 +1983,7 @@ dar_baja_agencia <- function(){
     }
     if(ml_shipping$status != "shipped" && ml_shipping$status != "delivered" ){
       print(paste0("HOLA: ",orden$fields$id_origen," - ", ml_shipping$status, " - ", ml_shipping[["substatus"]]))
-      if(ml_shipping[["substatus"]] !="in_hub" && ml_shipping[["substatus"]] !='dropped_off'){
+      if(ml_shipping[["substatus"]] !="in_hub" && ml_shipping[["substatus"]] !='dropped_off' && ml_shipping[["substatus"]] !='picked_up'){
         next
       }
       
