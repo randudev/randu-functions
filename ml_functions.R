@@ -140,8 +140,19 @@ register_mlorder_in_airtable <- function(mlorder, ml_token,canal=NULL){
         lineitems_recordid = lineitems_recordid,
         base_id            = Sys.getenv("AIRTABLE_CES_BASE")
       )
+    }else if(length(ov_padre)>1){
+      # Pack: varias OV padre en el mismo envío. Cada VP hija se liga a la
+      # solicitud de la VP padre del mismo producto y de ahí sale su OV padre.
+      liga <- ml_ligar_hijo_con_padres(
+        ovs_padre          = ov_padre,
+        lineitems_recordid = lineitems_recordid,
+        base_id            = Sys.getenv("AIRTABLE_CES_BASE")
+      )
+      if(length(liga$ov_padre_ids)!=0){
+        fieldslist <- append(fieldslist,list("ov_padre"=as.list(liga$ov_padre_ids)))
+      }
     }
-    
+
   }
   if(!is.null(canal)){
     fieldslist$canal_venta <- 'mercadolibreasm'
@@ -1970,9 +1981,9 @@ dar_baja_agencia <- function(){
     if(ml_shipping$status == "cancelled"){
       next
     }
-    if(ml_shipping$status != "shipped" && ml_shipping$status != "delivered"){
+    if(ml_shipping$status != "shipped" && ml_shipping$status != "delivered" ){
       print(paste0("HOLA: ",orden$fields$id_origen," - ", ml_shipping$status, " - ", ml_shipping[["substatus"]]))
-      if(ml_shipping[["substatus"]] !="in_hub"){
+      if(ml_shipping[["substatus"]] !="in_hub" && ml_shipping[["substatus"]] !='dropped_off'){
         next
       }
       
