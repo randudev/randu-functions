@@ -1708,9 +1708,27 @@ actualizar_prioridades <- function(){
         if(is.null(solicitud[["fields"]][["helper_ov"]])){
           next
         }
-        id_origen <- strsplit(solicitud[["fields"]][["helper_ov"]], " ")[[1]][3]
-        ml_order <- get_mlorder_byid(id_origen,ml_token)
-        if(ml_order$status=='cancelled' ){
+        # helper_ov puede traer varias ordenes (separaciones), cada una como
+        # "ov# id_origen ml_pack_id". Se prueban todos los numeros largos: los
+        # ml_pack_id no son ordenes, la API responde error (sin id) y se descartan.
+        # Se usa la primera orden real que no este cancelada.
+        helper_ov <- paste(unlist(solicitud[["fields"]][["helper_ov"]]), collapse = " ")
+        ids_origen <- unique(regmatches(helper_ov, gregexpr("[0-9]{10,}", helper_ov))[[1]])
+        if(length(ids_origen) == 0){
+          ids_origen <- strsplit(helper_ov, " ")[[1]][3]
+        }
+        ml_order <- NULL
+        for(id_origen in ids_origen){
+          orden <- get_mlorder_byid(id_origen,ml_token)
+          es_orden <- !is.null(orden$id) && as.character(orden$id) == id_origen &&
+            is.character(orden$status)
+          if(es_orden && orden$status != 'cancelled'){
+            ml_order <- orden
+            break
+          }
+          Sys.sleep(0.5)
+        }
+        if(is.null(ml_order)){
           next
         }
         if(length(ml_order$mediations)!=0){
@@ -1733,6 +1751,16 @@ actualizar_prioridades <- function(){
           }else{
             msg_Error <- paste0("Ocurrio un error:", last_response() %>% resp_body_string(),"\nRequest: ", toJSON(last_request()$body))
             enviar_mensaje_slack(Sys.getenv("SLACK_ERROR_URL"),msg_Error)
+          }
+          if(prioridad=="8 - Antes de las 12"){
+            empaque <- airtable_getrecordslist("solicitudes_produccion",Sys.getenv("AIRTABLE_CES_BASE"),
+                                               paste0("AND(FIND('",solicitud$fields$id_solicitud,"',sp_padre),FIND('SE',id_solicitud))"))
+            if(length(empaque )!=0){
+              for(i in 1:length(empaque )){
+                airtable_updatesinglerecord(list("prioridad"=prioridad),"solicitudes_produccion",
+                                            Sys.getenv("AIRTABLE_CES_BASE"),empaque[[i]]$id)
+              }
+            }
           }
         }
         Sys.sleep(1)
