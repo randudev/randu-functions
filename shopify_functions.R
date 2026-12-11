@@ -111,23 +111,132 @@ register_client <- function(shopifyorder){
 }
 
 register_address <- function(shopifyorder){
-  #print(shopifyorder$shipping_address)
-  address_data <- list(
-    'nombre_destinatario'=shopifyorder$shipping_address$first_name,
-    'apellido_destinatario'= shopifyorder$shipping_address$last_name,
-    'telefono_destino'= shopifyorder$shipping_address$phone,
-    'calle'= shopifyorder$shipping_address$address1,
-    'codigo_postal'=shopifyorder$shipping_address$zip,
-    'ciudad'=shopifyorder$shipping_address$city,
-    'estado'=shopifyorder$shipping_address$province,
-    'colonia'=shopifyorder$shipping_address$address2,
-    'referencias'=shopifyorder$shipping_address$address2
-  )
-  if(str_detect(shopifyorder$shipping_address$address1,"\\d+")){
-    address_data$numero_exterior<- str_extract(shopifyorder$shipping_address$address1, "\\d+")
-  }
-  #print(address_data)
+  address_data <- shopify_datos_direccion(shopifyorder)
   airtable_createrecord(address_data, "direcciones", Sys.getenv("AIRTABLE_CES_BASE"))
+}
+
+# Arma los campos de la tabla direcciones a partir del shipping_address de la orden
+shopify_datos_direccion <- function(shopifyorder){
+  dir <- shopifyorder$shipping_address
+  address_data <- list(
+    'nombre_destinatario'=dir$first_name,
+    'apellido_destinatario'= dir$last_name,
+    'telefono_destino'= dir$phone,
+    'calle'= dir$address1,
+    'codigo_postal'=dir$zip,
+    'ciudad'=dir$city,
+    'estado'=dir$province,
+    'colonia'=dir$address2,
+    'referencias'=dir$address2
+  )
+  if(!is.null(dir$address1) && str_detect(dir$address1,"\\d+")){
+    address_data$numero_exterior<- str_extract(dir$address1, "\\d+")
+  }
+  address_data
+}
+
+# Normaliza un valor para comparar direcciones (NULL = "", sin ceros a la izquierda en numeros)
+shopify_normalizar_valor <- function(x){
+  if(is.null(x) || length(x) == 0 || is.na(x[[1]])){
+    return("")
+  }
+  x <- toupper(trimws(as.character(x[[1]])))
+  if(str_detect(x, "^\\d+$")){
+    x <- sub("^0+", "", x)
+  }
+  x
+}
+
+# Campos que vienen directo de Shopify y se comparan contra Airtable.
+# referencias y numero_exterior no se comparan porque se derivan o se corrigen a mano.
+SHOPIFY_CAMPOS_DIRECCION <- c('nombre_destinatario','apellido_destinatario','telefono_destino',
+                              'calle','codigo_postal','ciudad','estado','colonia')
+
+# Compara la direccion de envio de la orden de Shopify contra la de Airtable. No escribe nada.
+# Regresa NULL si son iguales (o no hay con que comparar); si no, una lista con
+# direccion_id, cambios (campos), antes, despues y los campos a escribir (nueva).
+shopify_comparar_direccion <- function(shopifyorder, direccion_id){
+  if(is.null(shopifyorder$shipping_address) || is.null(direccion_id)){
+    return(NULL)
+  }
+  actual <- airtable_getrecorddata_byid(direccion_id,"direcciones",Sys.getenv("AIRTABLE_CES_BASE"))
+  if(is.null(actual)){
+    stop(paste0("No se pudo leer la direccion ",direccion_id," de ",shopifyorder$name))
+  }
+  nueva <- shopify_datos_direccion(shopifyorder)
+  cambios <- c()
+  for(campo in SHOPIFY_CAMPOS_DIRECCION){
+    if(shopify_normalizar_valor(nueva[[campo]]) != shopify_normalizar_valor(actual$fields[[campo]])){
+      cambios <- c(cambios, campo)
+    }
+  }
+  if(length(cambios) == 0){
+    return(NULL)
+  }
+  escribir <- cambios
+  if('calle' %in% cambios && !is.null(nueva$numero_exterior)){
+    escribir <- c(escribir, 'numero_exterior')
+  }
+  list(orden=shopifyorder$name, direccion_id=direccion_id, cambios=cambios,
+       antes=lapply(actual$fields[cambios], function(x) if(is.null(x)) "" else as.character(x[[1]])),
+       despues=lapply(nueva[cambios], function(x) if(is.null(x)) "" else as.character(x[[1]])),
+       nueva=nueva[escribir])
+}
+
+# Escribe en Airtable la direccion que regreso shopify_comparar_direccion
+shopify_aplicar_direccion <- function(diferencia){
+  airtable_updatesinglerecord(diferencia$nueva,"direcciones",Sys.getenv("AIRTABLE_CES_BASE"),
+                              diferencia$direccion_id)
+  if(!last_response()$status_code %in% c(199:299)){
+    stop(paste0("No se pudo actualizar la direccion de ",diferencia$orden,": ",
+                last_response() %>% resp_body_string()))
+  }
+  invisible(TRUE)
+}
+
+# Texto legible de las diferencias ("campo: antes -> despues", una por linea)
+shopify_texto_diferencias <- function(diferencia){
+  paste0(diferencia$cambios,": ",unlist(diferencia$antes)," -> ",unlist(diferencia$despues),
+         collapse = "\n")
+}
+
+# Para el flujo de guias: consulta la orden en Shopify y la compara contra la direccion
+# de Airtable. id_origen es el SHP; canal_venta decide la tienda (drsrnd = tienda directo).
+# Regresa NULL si no es de Shopify, no se encontro o no hay diferencias.
+shopify_revisar_direccion_ov <- function(id_origen, direccion_id, canal_venta=""){
+  id_origen <- as.character(unlist(id_origen))[1]
+  direccion_id <- as.character(unlist(direccion_id))[1]
+  canal_venta <- as.character(unlist(canal_venta))[1]
+  if(is.na(id_origen) || is.na(direccion_id) || nchar(direccion_id) == 0){
+    return(NULL)
+  }
+  if(!is.na(canal_venta) && canal_venta == "drsrnd"){
+    dominio <- "b0c91d-4"
+    token <- Sys.getenv("SHOPIFY-RANDUDIRECTO-TK")
+  }else if(str_detect(toupper(id_origen),"^SHP") || (!is.na(canal_venta) && canal_venta == "shprndmx")){
+    dominio <- "randumexico"
+    token <- Sys.getenv("SHOPIFY-RANDUMX-TK")
+  }else{
+    return(NULL)
+  }
+  resp <- consulta_por_nombre(id_origen, token, dominio = dominio)
+  nodos <- lapply(resp$data$orders$edges, function(e) e$node)
+  nodos <- Filter(function(n) identical(n$name, id_origen), nodos)
+  if(length(nodos) == 0){
+    return(NULL)
+  }
+  sa <- nodos[[1]]$shippingAddress
+  if(is.null(sa)){
+    return(NULL)
+  }
+  # Se pasa al formato del webhook (REST) para reusar shopify_datos_direccion
+  orden_rest <- list(
+    name = id_origen,
+    shipping_address = list(first_name=sa$firstName, last_name=sa$lastName, phone=sa$phone,
+                            address1=sa$address1, address2=sa$address2, city=sa$city,
+                            province=sa$province, zip=sa$zip)
+  )
+  shopify_comparar_direccion(orden_rest, direccion_id)
 }
 
 get_all_shopifyrandu_products <- function(){
@@ -294,6 +403,8 @@ register_lineitemsv4 <- function(shopifyorder){
                       "comentarios"=trimws(paste(vp[[1]]$fields$comentarios,"Se actualizo la venta_producto el dia",Sys.Date()))) 
         airtable_updatesinglerecord(fields,"ventas_producto",Sys.getenv("AIRTABLE_CES_BASE"),vp[[1]]$id)
         actualizaciones$actualizados <- append(actualizaciones$actualizados,list(vp[[1]]$fields$id_ventas_producto,"cantidad"=cantidad))
+        # ya se actualizo la venta_producto existente; no se debe crear otra
+        next
       }
     }
     fieldslist <- list(
