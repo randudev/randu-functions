@@ -1225,6 +1225,10 @@ pedir_piezas <- function(solicitud,supabase=F,sp_supabase=list()){
         #airtable_updatesinglerecord(list("vp_revisada"=TRUE),"ventas_producto",Sys.getenv("AIRTABLE_CES_BASE"),venta_producto$id)
       }
     }
+    return(T)
+  }
+  else{
+    return(F)
   }
 }
 
