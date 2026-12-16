@@ -284,20 +284,9 @@ register_lineitems_ml <- function(mlorder, ml_token){
       'precio_unitario'=precio,
       'pendiente_envio'=cantidad,
       'comentarios'=comentarios)
-    if("splitted_order" %in% mlorder$tags){
-      ml_shipping <- get_dir_mlorder(mlorder,ml_token)
-      ov_padre <- airtable_getrecordslist("ordenes_venta",Sys.getenv("AIRTABLE_CES_BASE"),paste0("ml_id_envio='",ml_shipping$sibling$sibling_id,"'"))
-      if(length(ov_padre)==1){
-        if(length(ov_padre[[1]]$fields$recibos)!=0){
-          fieldslist <- list(
-            'cantidad'=cantidad,
-            'helper_product_name'=nombre_producto,
-            'precio_unitario'=precio,
-            'pendiente_envio'=0,
-            'comentarios'=comentarios)
-        }
-      }
-    }
+    # Las hijas de un split se registran como venta normal (precio de la orden,
+    # pendiente_envio = cantidad para que salgan en la generación de guías).
+    # vp_revisada solo se marca si heredan solicitud (vincular_relaciones_vp_padre / ml_ligar_hijo_con_padres).
   }
   
   if(!is.null(sku) && str_detect(sku,"^\\d\\d\\d\\d\\d$") ){
