@@ -134,7 +134,7 @@ register_mlorder_in_airtable <- function(mlorder, ml_token,canal=NULL){
       fieldslist <- append(fieldslist,list("ov_padre"=list(ov_padre[[1]]$id)))
       #fieldslist <- append(fieldslist, list("ov_padre" = list(ov_padre[[1]]$id)))
       
-      # Copiar solicitud_produccion / transaccion_almacen a las nuevas ventas_producto y marcar vp_revisado
+      # Copiar solo solicitud_produccion a las nuevas ventas_producto (vp_revisada solo si heredó solicitud)
       vincular_relaciones_vp_padre(
         ov_padre_record    = ov_padre[[1]],
         lineitems_recordid = lineitems_recordid,
@@ -292,9 +292,8 @@ register_lineitems_ml <- function(mlorder, ml_token){
           fieldslist <- list(
             'cantidad'=cantidad,
             'helper_product_name'=nombre_producto,
-            'precio_unitario'=0,
+            'precio_unitario'=precio,
             'pendiente_envio'=0,
-            'vp_revisada'=TRUE,
             'comentarios'=comentarios)
         }
       }

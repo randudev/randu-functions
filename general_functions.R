@@ -1509,27 +1509,19 @@ obtener_cambios <- function(lista_actual, lista_nueva) {
 vincular_relaciones_vp_padre <- function(ov_padre_record, lineitems_recordid, base_id = Sys.getenv("AIRTABLE_CES_BASE")) {
   fields_padre <- ov_padre_record$fields
   
-  solicitudes   <- fields_padre$solicitud_produccion
-  transacciones <- fields_padre$transaccion_almacen
-  
-  # Si el orden padre no tiene ni solicitud de producción ni transacción de almacén, no hay nada que copiar
-  if (is.null(solicitudes) && is.null(transacciones)) {
+  solicitudes <- fields_padre$solicitud_produccion
+
+  # Solo se heredan solicitudes. Las transacciones (reservas) del padre NO se heredan:
+  # si el padre solo tenía reserva, la VP hija queda libre (sin vp_revisada) para asignarse normal.
+  if (length(solicitudes) == 0) {
     return(NULL)
   }
-  
-  fields_update <- list()
-  
+
   # Airtable requiere las relaciones como lista/vector de record IDs en texto
-  if (!is.null(solicitudes)) {
-    fields_update$solicitudes_produccion <- as.list(as.character(unlist(solicitudes)))
-  }
-  
-  if (!is.null(transacciones)) {
-    fields_update$transacciones_almacen <- as.list(as.character(unlist(transacciones)))
-  }
-  
-  # Marcar el check/bandera vp_revisado
-  fields_update$vp_revisada <- TRUE
+  fields_update <- list(
+    solicitudes_produccion = as.list(as.character(unlist(solicitudes))),
+    vp_revisada = TRUE
+  )
   
   # Recorrer cada ID de ventas_producto creado y actualizarlo
   vp_ids <- unlist(lineitems_recordid)
