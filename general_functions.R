@@ -1826,25 +1826,50 @@ revisar_guia <- function(){
     })
 }
 
-# Agrega una impresión al campo fecha_impresion_etpiezas de la SP (arreglo JSON, lo más reciente al final).
+# Renglón legible de una impresión: "23/12/2026 11:49 | 2 etiquetas | Impresora azul | Reimpresión"
+renglon_impresion <- function(fecha, impresora, copias, origen){
+  fecha <- format(as.POSIXct(fecha, tz = "America/Mexico_City"), "%d/%m/%Y %H:%M", tz = "America/Mexico_City")
+  etiquetas <- paste0(copias, ifelse(copias == 1, " etiqueta", " etiquetas"))
+  impresora <- gsub("_", " ", impresora)
+  impresora <- paste0(toupper(substr(impresora, 1, 1)), substring(impresora, 2))
+  motivo <- switch(origen,
+                   'reimprimir-azul' = "Reimpresión",
+                   'imprimir-azul-cant-total' = "Cantidad total",
+                   'imprimir_et_piezas' = "Etiquetas de piezas",
+                   'imprimir-etiquetas-diagrama' = "Diagrama de corte",
+                   'imprimir-etiquetas-diagrama-cantidad' = "Diagrama de corte (por cantidad)",
+                   origen)
+  paste(fecha, etiquetas, impresora, motivo, sep = " | ")
+}
+
+# Pasa a renglones legibles lo que se guardó antes como JSON; cualquier otro texto se queda igual.
+historial_impresion_legible <- function(texto){
+  if(is.null(texto) || trimws(texto) == ""){
+    return(NULL)
+  }
+  if(!startsWith(trimws(texto), "[")){
+    return(texto)
+  }
+  tryCatch({
+    registros <- jsonlite::fromJSON(texto, simplifyVector = FALSE)
+    renglones <- vapply(registros, function(x){
+      if(!is.null(x$anterior)){
+        return(as.character(x$anterior))
+      }
+      renglon_impresion(x$fecha, x$impresora, x$copias, x$origen)
+    }, character(1))
+    paste(rev(renglones), collapse = "\n")
+  }, error = function(e) texto)
+}
+
+# Agrega una impresión al campo fecha_impresion_etpiezas de la SP (un renglón por impresión, lo más reciente arriba).
 # Si falla solo avisa: la etiqueta ya se mandó a imprimir y no debe detener las demás.
 registrar_impresion_sp <- function(solicitud, impresora, copias, origen){
   tryCatch({
-    fecha <- format(Sys.time(), "%Y-%m-%d %H:%M:%S", tz = "America/Mexico_City")
-    historial <- list()
-    anterior <- solicitud$fields$fecha_impresion_etpiezas
-    if(!is.null(anterior) && trimws(anterior) != ""){
-      # si lo que había no es un arreglo JSON, se conserva como primer elemento
-      historial <- tryCatch(jsonlite::fromJSON(anterior, simplifyVector = FALSE),
-                            error = function(e) NULL)
-      if(!is.list(historial) || !is.null(names(historial))){
-        historial <- list(list(anterior = anterior))
-      }
-    }
-    historial <- c(historial, list(list(fecha = fecha, impresora = impresora,
-                                        copias = copias, origen = origen)))
-    historial_json <- as.character(jsonlite::toJSON(historial, auto_unbox = TRUE, pretty = TRUE))
-    actualizado <- airtable_updatesinglerecord(list('fecha_impresion_etpiezas' = historial_json),
+    nuevo <- renglon_impresion(Sys.time(), impresora, copias, origen)
+    anterior <- historial_impresion_legible(solicitud$fields$fecha_impresion_etpiezas)
+    historial <- paste(c(nuevo, anterior), collapse = "\n")
+    actualizado <- airtable_updatesinglerecord(list('fecha_impresion_etpiezas' = historial),
                                                'solicitudes_produccion', 'appofqh5EnlVGAtn2', solicitud$id)
     if(is.null(actualizado)){
       stop("Airtable no aceptó el cambio (revisar que la columna fecha_impresion_etpiezas exista y sea de texto largo)")
