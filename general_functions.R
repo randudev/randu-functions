@@ -1825,3 +1825,35 @@ revisar_guia <- function(){
       print(e)
     })
 }
+
+# Agrega una impresión al campo fecha_impresion_etpiezas de la SP (arreglo JSON, lo más reciente al final).
+# Si falla solo avisa: la etiqueta ya se mandó a imprimir y no debe detener las demás.
+registrar_impresion_sp <- function(solicitud, impresora, copias, origen){
+  tryCatch({
+    fecha <- format(Sys.time(), "%Y-%m-%d %H:%M:%S", tz = "America/Mexico_City")
+    historial <- list()
+    anterior <- solicitud$fields$fecha_impresion_etpiezas
+    if(!is.null(anterior) && trimws(anterior) != ""){
+      # si lo que había no es un arreglo JSON, se conserva como primer elemento
+      historial <- tryCatch(jsonlite::fromJSON(anterior, simplifyVector = FALSE),
+                            error = function(e) NULL)
+      if(!is.list(historial) || !is.null(names(historial))){
+        historial <- list(list(anterior = anterior))
+      }
+    }
+    historial <- c(historial, list(list(fecha = fecha, impresora = impresora,
+                                        copias = copias, origen = origen)))
+    historial_json <- as.character(jsonlite::toJSON(historial, auto_unbox = TRUE, pretty = TRUE))
+    actualizado <- airtable_updatesinglerecord(list('fecha_impresion_etpiezas' = historial_json),
+                                               'solicitudes_produccion', 'appofqh5EnlVGAtn2', solicitud$id)
+    if(is.null(actualizado)){
+      stop("Airtable no aceptó el cambio (revisar que la columna fecha_impresion_etpiezas exista y sea de texto largo)")
+    }
+  }, error = function(e){
+    mensaje <- paste0("La etiqueta de ", solicitud$fields$id_solicitud,
+                      " se mandó a imprimir, pero no se guardó en fecha_impresion_etpiezas: ", conditionMessage(e))
+    print(mensaje)
+    try(enviar_mensaje_slack(Sys.getenv("SLACK_ERROR_URL"), mensaje))
+  })
+  invisible(NULL)
+}
