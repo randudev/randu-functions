@@ -48,7 +48,7 @@ procesar_gs1 <- function(id_archivo,archivo=NULL){
   
 } 
 
-archivos <- function(){
+procesar_archivos <- function(){
   archivos_pendientes <- airtable_getrecordslist("archivos",Sys.getenv("AIRTABLE_RIR_BASE"),"Status='Pendiente'")
   if(length(archivos)!=0){
     for(archivo in archivos_pendientes){
