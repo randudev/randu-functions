@@ -9,6 +9,24 @@ ml_id_texto <- function(id) {
   sprintf("%.0f", as.numeric(id))
 }
 
+# TRUE si la orden es me2 y ML no devuelve fecha de envío (expected_date del SLA).
+# Sin envío o con otro modo (me1) regresa FALSE: esas no usan esta fecha.
+ml_sin_fecha_envio <- function(id_origen, ml_token) {
+  ml_order <- get_mlorder_byid(id_origen, ml_token)
+  if (is.null(ml_order$shipping$id)) {
+    return(FALSE)
+  }
+  ml_shipping <- get_dir_mlorder(ml_order, ml_token)
+  if (is.null(ml_shipping$logistic$mode) || ml_shipping$logistic$mode != "me2") {
+    return(FALSE)
+  }
+  fecha <- ml_obtener_sla_envio(ml_order$shipping$id, ml_token)[["expected_date"]]
+  if (length(fecha) == 0) {
+    return(TRUE)
+  }
+  is.na(as.POSIXct(as.character(fecha[[1]]), format = "%Y-%m-%dT%H:%M:%S"))
+}
+
 # GET /packs/{pack_id}; regresa NULL si falla
 ml_obtener_pack <- function(pack_id, ml_token) {
   resp <- request(paste0("https://api.mercadolibre.com/packs/", ml_id_texto(pack_id))) %>%

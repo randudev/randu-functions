@@ -104,6 +104,14 @@ registrar_producto <- function(producto,venta_producto){
   pausar <- list()
   orden_venta <- airtable_getrecorddata_byid(venta_producto$fields$ordenes_venta[[1]],"ordenes_venta",Sys.getenv("AIRTABLE_CES_BASE"))
   fields <- list()
+  # Mercado Libre rnd sin fecha de envio: se omite (sin SP ni transaccion) y queda
+  # sin vp_revisada para que se intente de nuevo en la siguiente corrida
+  if(length(orden_venta$fields$canal_venta)!=0 && orden_venta$fields$canal_venta=="mercadolibrernd"){
+    if(ml_sin_fecha_envio(orden_venta$fields$id_origen,get_active_token())){
+      print(paste0("-Se omite por no tener fecha de envio en ML: ",orden_venta$fields$id_origen))
+      return(0)
+    }
+  }
   # if(orden_venta$fields$canal_venta == "shprndmx" && str_detect(tolower(producto$fields$id_productos),"escritorio de altura ajustable en escuadra base negro")){
   #   return(0)
   # }
